@@ -232,4 +232,174 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
+// OXIDE MATCH ANALYSIS ENGINE
+const TEAM_FORM_CACHE_TTL = 6 * 60 * 60 * 1000;
+
+async function getTeamRecentForm(teamId) {
+  const cacheKey = `team-form-${teamId}`;
+  const cachedData = cache.get(cacheKey);
+
+  if (cachedData && Date.now() - cachedData.time < TEAM_FORM_CACHE_TTL) {
+    return cachedData.data;
+  }
+
+  const data = await footballRequest(
+    `/teams/${teamId}/matches?status=FINISHED&limit=10`
+  );
+
+  const matches = (data.matches || [])
+    .filter(match =>
+      match.status === "FINISHED" &&
+      match.score?.fullTime?.home !== null &&
+      match.score?.fullTime?.away !== null
+    )
+    .map(match => {
+      const isHome = String(match.homeTeam?.id) === String(teamId);
+
+      return {
+        goalsFor: isHome
+          ? match.score.fullTime.home
+          : match.score.fullTime.away,
+        goalsAgainst: isHome
+          ? match.score.fullTime.away
+          : match.score.fullTime.home
+      };
+    });
+
+  cache.set(cacheKey, {
+    time: Date.now(),
+    data: matches
+  });
+
+  return matches;
+}
+function poissonProbability(lambda, goals) {
+  let factorial = 1;
+
+  for (let i = 2; i <= goals; i++) {
+    factorial *= i;
+  }
+
+  return (Math.exp(-lambda) * Math.pow(lambda, goals)) / factorial;
+}
+
+function calculateMatchProbabilities(homeGoals, awayGoals) {
+  const MAX_GOALS = 10;
+  let homeWin = 0;
+  let draw = 0;
+  let awayWin = 0;
+  let over15 = 0;
+  let over25 = 0;
+  let over35 = 0;
+  let bttsYes = 0;
+
+  for (let h = 0; h <= MAX_GOALS; h++) {
+    for (let a = 0; a <= MAX_GOALS; a++) {
+      const probability =
+        poissonProbability(homeGoals, h) *
+        poissonProbability(awayGoals, a);
+
+      if (h > a) homeWin += probability;
+      else if (h === a) draw += probability;
+      else awayWin += probability;
+
+      if (h + a >= 2) over15 += probability;
+      if (h + a >= 3) over25 += probability;
+      if (h + a >= 4) over35 += probability;
+      if (h > 0 && a > 0) bttsYes += probability;
+    }
+  }
+
+  return {
+    homeWin,
+    draw,
+    awayWin,
+    homeOrDraw: homeWin + draw,
+    awayOrDraw: awayWin + draw,
+    homeOrAway: homeWin + awayWin,
+    over15,
+    under15: 1 - over15,
+    over25,
+    under25: 1 - over25,
+    over35,
+    under35: 1 - over35,
+    bttsYes,
+    bttsNo: 1 - bttsYes
+  };
+}
+app.post("/api/match-analysis", async (req, res) => {
+  try {
+    const { homeTeamId, awayTeamId, homeTeam, awayTeam } = req.body;
+
+    if (
+      !Number.isInteger(Number(homeTeamId)) ||
+      !Number.isInteger(Number(awayTeamId)) ||
+      Number(homeTeamId) === Number(awayTeamId)
+    ) {
+      return res.status(400).json({
+        error: "Please select a valid match."
+      });
+    }
+
+    const [homeForm, awayForm] = await Promise.all([
+      getTeamRecentForm(Number(homeTeamId)),
+      getTeamRecentForm(Number(awayTeamId))
+    ]);
+
+    if (homeForm.length < 5 || awayForm.length < 5) {
+      return res.status(422).json({
+        error: "Not enough recent match data to produce a meaningful estimate.",
+        homeMatches: homeForm.length,
+        awayMatches: awayForm.length
+      });
+    }
+
+    const average = (matches, key) =>
+      matches.reduce((sum, match) => sum + match[key], 0) / matches.length;
+
+    const homeScored = average(homeForm, "goalsFor");
+    const homeConceded = average(homeForm, "goalsAgainst");
+    const awayScored = average(awayForm, "goalsFor");
+    const awayConceded = average(awayForm, "goalsAgainst");
+
+    const expectedHomeGoals = Math.max(
+      0.15,
+      ((homeScored + awayConceded) / 2) * 1.08
+    );
+
+    const expectedAwayGoals = Math.max(
+      0.15,
+      ((awayScored + homeConceded) / 2) * 0.92
+    );
+
+    const probabilities = calculateMatchProbabilities(
+      expectedHomeGoals,
+      expectedAwayGoals
+    );
+
+    const predictions = Object.entries(probabilities)
+      .map(([market, probability]) => ({
+        market,
+        probability: Math.round(probability * 1000) / 10
+      }))
+      .sort((a, b) => b.probability - a.probability);
+
+    res.json({
+      homeTeam,
+      awayTeam,
+      expectedHomeGoals: Number(expectedHomeGoals.toFixed(2)),
+      expectedAwayGoals: Number(expectedAwayGoals.toFixed(2)),
+      homeMatchesUsed: homeForm.length,
+      awayMatchesUsed: awayForm.length,
+      predictions,
+      disclaimer: "Statistical estimates based on recent scores only. Not calibrated or guaranteed. Injuries, suspensions and bookmaker odds are not included."
+    });
+  } catch (error) {
+    console.error("Match analysis error:", error.message);
+
+    res.status(502).json({
+      error: "Match analysis is temporarily unavailable. The free football data provider may not have this team's match history."
+    });
+  }
+});
 app.listen(PORT, () => console.log(`NJK Pawa Ball Predictor running on port ${PORT}`));
