@@ -192,7 +192,7 @@ async function loadAnalysisFixtures() {
 
   try {
     const from = dateOnly(new Date());
-    const to = dateOnly(new Date(Date.now() + 14 * 86400000));
+    const to = dateOnly(new Date(Date.now() + 7 * 86400000));
 
     const data = await api(
       `/api/fixtures?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
