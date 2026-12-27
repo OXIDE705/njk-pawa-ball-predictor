@@ -84,11 +84,36 @@
       </section>
 
       <section class="page" id="page-analysis">
-        <div class="page-heading"><p class="eyebrow">MATCH INTELLIGENCE</p><h1>Match analysis</h1><p class="muted">Start with a fixture and review available information before making a decision.</p></div>
-        <div class="panel">
-          <p class="muted">Choose a fixture from the list to see its teams and available match information. Detailed form, injuries and calibrated probabilities will be added as verified data sources are connected.</p>
-          <button class="primary-btn" data-go="fixtures">Browse fixtures</button>
-        </div>
+      <section class="page" id="page-analysis">
+  <div class="page-heading">
+    <p class="eyebrow">MATCH INTELLIGENCE</p>
+    <h1>Match analysis</h1>
+    <p class="muted">
+      Analyse upcoming fixtures using recent team results and statistical estimates.
+    </p>
+  </div>
+
+  <div class="panel analysis-panel">
+    <label for="analysisFixture">Choose a fixture</label>
+
+    <select id="analysisFixture">
+      <option value="">Loading fixtures...</option>
+    </select>
+
+    <button class="primary-btn" id="runAnalysis">
+      Analyse match
+    </button>
+
+    <div id="analysisResults" class="results-area">
+      <p class="muted">
+        Select a fixture to view its statistical analysis.
+      </p>
+    </div>
+  </div>
+
+  <p class="muted">
+    Estimates are based on recent scores. No guaranteed wins.
+  </p>
       </section>
 
       <section class="page" id="page-team-news">
