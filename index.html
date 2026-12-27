@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <meta name="description" content="NJK Pawa Ball Predictor - football fixtures, team news and transparent bet slip analysis.">
+  <title>NJK Pawa Ball Predictor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Open menu" aria-expanded="false">☰</button>
+    <a class="brand" href="#" data-page="home">
+      <span class="brand-mark">NJK</span>
+      <span><b>PAWA</b><small>BALL PREDICTOR</small></span>
+    </a>
+    <span class="top-tag">FOOTBALL INTELLIGENCE</span>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-label">MENU</div>
+      <button class="nav-link active" data-page="home"><span>⌂</span> Dashboard</button>
+      <button class="nav-link" data-page="fixtures"><span>◷</span> Football fixtures</button>
+      <button class="nav-link" data-page="analyzer"><span>▣</span> Bet Slip Analyzer</button>
+      <button class="nav-link" data-page="analysis"><span>⌁</span> Match analysis</button>
+      <div class="sidebar-label news-label">FOOTBALL CENTRE</div>
+      <button class="nav-link" data-page="team-news"><span>▤</span> Latest team news</button>
+      <button class="nav-link" data-page="transfers"><span>⇄</span> Transfer news</button>
+      <button class="nav-link" data-page="tracker"><span>▦</span> Bet tracker</button>
+      <div class="sidebar-foot">NO GUARANTEED WINS.<br>JUST CLEARER INFORMATION.</div>
+    </aside>
+
+    <main class="main-content">
+      <div class="mobile-overlay" id="overlay"></div>
+
+      <section class="page active" id="page-home">
+        <div class="welcome-row">
+          <div><p class="eyebrow">YOUR FOOTBALL WORKSPACE</p><h1>Read the game.<br><span>Not the hype.</span></h1><p class="muted">Football information and transparent analysis, all in one place.</p></div>
+          <div class="date-chip" id="todayDate"></div>
+        </div>
+        <div class="hero-grid">
+          <article class="hero-card">
+            <div class="hero-card-top"><span class="live-dot"></span> NJK FOOTBALL CENTRE</div>
+            <h2>Make better-informed<br>football decisions.</h2>
+            <p>Review fixtures, understand the numbers and examine every selection before you decide.</p>
+            <button class="primary-btn" data-go="analyzer">Open Bet Slip Analyzer <span>→</span></button>
+          </article>
+          <article class="status-card">
+            <div class="status-icon">⚽</div><p class="eyebrow">DATA CONNECTION</p><h3 id="dataStatus">Checking status…</h3><p class="muted" id="dataStatusText">Checking football data connection.</p>
+            <button class="text-btn" data-go="fixtures">View fixtures →</button>
+          </article>
+        </div>
+        <div class="section-heading"><div><p class="eyebrow">ON THE PITCH</p><h2>Upcoming fixtures</h2></div><button class="text-btn" data-go="fixtures">All fixtures →</button></div>
+        <div id="homeFixtures" class="fixture-list"><div class="loading">Loading football fixtures…</div></div>
+        <div class="section-heading"><div><p class="eyebrow">STAY INFORMED</p><h2>Football headlines</h2></div><button class="text-btn" data-go="team-news">More news →</button></div>
+        <div id="homeNews" class="news-grid"><div class="loading">Loading headlines…</div></div>
+      </section>
+
+      <section class="page" id="page-fixtures">
+        <div class="page-heading"><p class="eyebrow">MATCH CENTRE</p><h1>Football fixtures</h1><p class="muted">Upcoming matches, results and club badges from the connected football data provider.</p></div>
+        <div class="filter-row"><label>From <input type="date" id="dateFrom"></label><label>To <input type="date" id="dateTo"></label><button class="primary-btn compact" id="loadFixtures">Load fixtures</button></div>
+        <div id="allFixtures" class="fixture-list"><div class="loading">Loading fixtures…</div></div>
+      </section>
+
+      <section class="page" id="page-analyzer">
+        <div class="page-heading"><p class="eyebrow">BET REVIEW</p><h1>Bet Slip Analyzer</h1><p class="muted">Load your BetPawa slip, then review the selections and odds in NJK.</p></div>
+        <div class="notice"><b>Important:</b> NJK does not currently have a verified direct BetPawa API. Use the official BetPawa page to load your code. Then copy the selections into the format below. NJK will never pretend a code was retrieved when it was not.</div>
+        <div class="panel analyzer-panel">
+          <label class="field-label" for="bookingCode">BetPawa booking code</label>
+          <div class="input-row"><input id="bookingCode" type="text" maxlength="40" placeholder="Enter your booking code" autocomplete="off"><button class="primary-btn" id="openBetpawa">Open on BetPawa ↗</button></div>
+          <p class="hint">This opens the official BetPawa Uganda website with the code supplied. Check that BetPawa actually loads your slip.</p>
+          <div class="divider"></div>
+          <label class="field-label" for="slipText">Paste the loaded selections</label>
+          <p class="hint">Use one selection per line: <b>Home vs Away | Market | Pick | Odds</b></p>
+          <textarea id="slipText" rows="7" placeholder="Arsenal vs Chelsea | 1X2 | Arsenal win | 1.85&#10;Liverpool vs Everton | Over/Under 2.5 | Over 2.5 goals | 1.70"></textarea>
+          <button class="primary-btn full-btn" id="analyzeSlip">Analyze my selections</button>
+          <div id="slipResults" class="results-area" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-analysis">
+        <div class="page-heading"><p class="eyebrow">MATCH INTELLIGENCE</p><h1>Match analysis</h1><p class="muted">Start with a fixture and review available information before making a decision.</p></div>
+        <div class="panel">
+          <p class="muted">Choose a fixture from the list to see its teams and available match information. Detailed form, injuries and calibrated probabilities will be added as verified data sources are connected.</p>
+          <button class="primary-btn" data-go="fixtures">Browse fixtures</button>
+        </div>
+      </section>
+
+      <section class="page" id="page-team-news">
+        <div class="page-heading"><p class="eyebrow">SQUAD WATCH</p><h1>Latest team news</h1><p class="muted">Team updates, injuries, suspensions and squad reports from football publishers.</p></div>
+        <div id="teamNews" class="news-grid"><div class="loading">Loading team news…</div></div>
+      </section>
+
+      <section class="page" id="page-transfers">
+        <div class="page-heading"><p class="eyebrow">THE TRANSFER DESK</p><h1>Transfer news</h1><p class="muted">Transfer reports and announcements. Rumours are not confirmed deals.</p></div>
+        <div class="notice">Transfer stories are labelled as reports from publishers. Always check the source before treating a move as confirmed.</div>
+        <div id="transferNews" class="news-grid"><div class="loading">Loading transfer news…</div></div>
+      </section>
+
+      <section class="page" id="page-tracker">
+        <div class="page-heading"><p class="eyebrow">YOUR RECORD</p><h1>Bet tracker</h1><p class="muted">Your tracker is saved in this browser on this device. It is not shared with other visitors.</p></div>
+        <div class="stats-grid">
+          <div class="stat-card"><small>NET RESULT</small><strong id="trackerNet">UGX 0</strong></div>
+          <div class="stat-card"><small>WIN RATE</small><strong id="trackerWin">0%</strong></div>
+          <div class="stat-card"><small>RECORDED BETS</small><strong id="trackerCount">0</strong></div>
+        </div>
+        <div class="panel">
+          <h3>Record a bet</h3>
+          <form id="betForm" class="tracker-form">
+            <label>Match<input required id="betMatch" placeholder="e.g. Arsenal vs Chelsea"></label>
+            <label>Selection<input required id="betSelection" placeholder="e.g. Arsenal win"></label>
+            <div class="form-two"><label>Odds<input required id="betOdds" type="number" min="1.01" step="0.01" placeholder="1.85"></label><label>Stake (UGX)<input required id="betStake" type="number" min="1" step="1" placeholder="10000"></label></div>
+            <button class="primary-btn">Save pending bet</button>
+          </form>
+        </div>
+        <div id="trackerList" class="tracker-list"></div>
+      </section>
+      <footer class="footer">NJK PAWA BALL PREDICTOR <span>Analysis is informational only. No guaranteed wins.</span></footer>
+    </main>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

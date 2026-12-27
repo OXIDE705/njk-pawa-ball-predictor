@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: njk-pawa-ball-predictor
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FOOTBALL_DATA_TOKEN
+        sync: false
+      - key: FOOTBALL_COMPETITIONS
+        value: PL,CL,PD,BL1,SA,FL1
