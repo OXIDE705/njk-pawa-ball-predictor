@@ -72,10 +72,39 @@ async function footballRequest(endpoint) {
     throw err;
   }
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    headers: { "X-Auth-Token": token },
-    signal: AbortSignal.timeout(15000)
-  });
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      headers: { "X-Auth-Token": token },
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch (error) {
+    console.error("[FOOTBALL DATA NETWORK ERROR]", {
+      endpoint,
+      name: error.name,
+      message: error.message,
+      causeName: error.cause?.name || null,
+      causeMessage: error.cause?.message || null,
+      causeCode: error.cause?.code || null,
+      causeErrno: error.cause?.errno || null,
+      causeSyscall: error.cause?.syscall || null,
+      causeAddress: error.cause?.address || null,
+      causePort: error.cause?.port || null
+    });
+
+    const err = new Error(
+      "Unable to connect to the football data provider. Please try again."
+    );
+
+    err.status = 502;
+    err.detail =
+      error.cause?.code ||
+      error.cause?.message ||
+      error.message;
+
+    throw err;
+  }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -551,7 +580,14 @@ app.post("/api/match-analysis", async (req, res) => {
 
 // CENTRAL ERROR HANDLER
 app.use((err, req, res, next) => {
-  console.error("[API]", err.message);
+  console.error("[API ERROR]", {
+    path: req.originalUrl,
+    message: err.message,
+    status: err.status || 500,
+    detail: err.detail || null,
+    causeMessage: err.cause?.message || null,
+    causeCode: err.cause?.code || null
+  });
 
   res.status(err.status || 500).json({
     error:
@@ -579,7 +615,7 @@ app.use((req, res, next) => {
   );
 });
 
-// START SERVER — REQUIRED FOR RENDER
+// START SERVER
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`NJK Pawa Ball Predictor running on port ${PORT}`);
 });
