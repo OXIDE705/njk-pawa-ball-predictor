@@ -142,6 +142,12 @@ app.get("/api/fixtures", async (req, res, next) => {
       });
     }
 
+    if (from > to) {
+      return res.status(400).json({
+        error: "The start date must be before the end date."
+      });
+    }
+
     const key = `fixtures:${from}:${to}`;
     const old = cached(key);
 
@@ -368,8 +374,8 @@ app.post("/api/slip/analyze", (req, res) => {
 
 // MATCH ANALYSIS ENGINE
 
-// Retrieve recent completed matches through the general matches endpoint.
-// This avoids depending entirely on the team-specific endpoint that returned HTTP 500.
+// Retrieve 90 days of completed matches in separate requests.
+// Each request covers no more than 10 calendar days.
 async function getRecentCompletedMatches() {
   const cacheKey = "recent-completed-matches";
   const existing = cache.get(cacheKey);
@@ -381,38 +387,68 @@ async function getRecentCompletedMatches() {
     return existing.data;
   }
 
-  const today = new Date();
-  const dateTo = new Date(today);
+  const dateTo = new Date();
+  dateTo.setUTCHours(0, 0, 0, 0);
   dateTo.setUTCDate(dateTo.getUTCDate() - 1);
 
   const dateFrom = new Date(dateTo);
-  dateFrom.setUTCDate(dateFrom.getUTCDate() - 90);
+  dateFrom.setUTCDate(dateFrom.getUTCDate() - 89);
 
-  const from = dateFrom.toISOString().slice(0, 10);
-  const to = dateTo.toISOString().slice(0, 10);
+  const allMatches = [];
+  const seenIds = new Set();
 
-  const data = await footballRequest(
-    `/matches?dateFrom=${from}&dateTo=${to}`
-  );
+  let chunkStart = new Date(dateFrom);
 
-  const matches = (data.matches || [])
-    .filter(match =>
-      match.status === "FINISHED" &&
-      match.homeTeam?.id &&
-      match.awayTeam?.id &&
-      Number.isFinite(match.score?.fullTime?.home) &&
-      Number.isFinite(match.score?.fullTime?.away)
-    )
-    .sort((a, b) =>
-      new Date(b.utcDate) - new Date(a.utcDate)
+  while (chunkStart <= dateTo) {
+    const chunkEnd = new Date(chunkStart);
+    chunkEnd.setUTCDate(chunkEnd.getUTCDate() + 9);
+
+    if (chunkEnd > dateTo) {
+      chunkEnd.setTime(dateTo.getTime());
+    }
+
+    const from = chunkStart.toISOString().slice(0, 10);
+    const to = chunkEnd.toISOString().slice(0, 10);
+
+    console.log(`[MATCH HISTORY] Loading ${from} to ${to}`);
+
+    const data = await footballRequest(
+      `/matches?dateFrom=${from}&dateTo=${to}`
     );
+
+    for (const match of (data.matches || [])) {
+      if (
+        match.status === "FINISHED" &&
+        match.homeTeam?.id &&
+        match.awayTeam?.id &&
+        Number.isFinite(match.score?.fullTime?.home) &&
+        Number.isFinite(match.score?.fullTime?.away) &&
+        !seenIds.has(match.id)
+      ) {
+        seenIds.add(match.id);
+        allMatches.push(match);
+      }
+    }
+
+    // Move to the next non-overlapping 10-day period.
+    chunkStart = new Date(chunkEnd);
+    chunkStart.setUTCDate(chunkStart.getUTCDate() + 1);
+  }
+
+  allMatches.sort((a, b) =>
+    new Date(b.utcDate) - new Date(a.utcDate)
+  );
 
   cache.set(cacheKey, {
     time: Date.now(),
-    data: matches
+    data: allMatches
   });
 
-  return matches;
+  console.log(
+    `[MATCH HISTORY] Loaded ${allMatches.length} completed matches.`
+  );
+
+  return allMatches;
 }
 
 async function getTeamRecentForm(teamId) {
