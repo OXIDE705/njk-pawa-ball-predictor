@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
-const pages = ["home","fixtures","analyzer","team-news","transfers","tracker"];
+const pages = ["home", "fixtures", "analyzer", "team-news", "transfers", "tracker"];
 const BETPAWA_URL = "https://www.betpawa.ug/";
 
 function showPage(name) {
@@ -16,11 +16,11 @@ function showPage(name) {
     b.classList.toggle("active", b.dataset.page === name)
   );
 
-  $("#sidebar").classList.remove("open");
-  $("#overlay").classList.remove("show");
-  $("#menuToggle").setAttribute("aria-expanded","false");
+  $("#sidebar")?.classList.remove("open");
+  $("#overlay")?.classList.remove("show");
+  $("#menuToggle")?.setAttribute("aria-expanded", "false");
 
-  window.scrollTo({top:0,behavior:"smooth"});
+  window.scrollTo({ top: 0, behavior: "smooth" });
 
   if (name === "fixtures") loadFixtures();
   if (name === "team-news") loadNews("team", "#teamNews");
@@ -28,6 +28,10 @@ function showPage(name) {
   if (name === "tracker") renderTracker();
 }
 
+// Hide the removed Match Analysis menu item.
+$$('[data-page="analysis"]').forEach(el => el.remove());
+
+// Navigation
 $$("[data-page]").forEach(el =>
   el.addEventListener("click", e => {
     e.preventDefault();
@@ -39,57 +43,59 @@ $$("[data-go]").forEach(el =>
   el.addEventListener("click", () => showPage(el.dataset.go))
 );
 
-$("#menuToggle").addEventListener("click", () => {
+$("#menuToggle")?.addEventListener("click", () => {
   const open = $("#sidebar").classList.toggle("open");
-  $("#overlay").classList.toggle("show", open);
+  $("#overlay")?.classList.toggle("show", open);
   $("#menuToggle").setAttribute("aria-expanded", String(open));
 });
 
-$("#overlay").addEventListener("click", () => showPage("home"));
+$("#overlay")?.addEventListener("click", () => showPage("home"));
 
-const dateOnly = d => d.toISOString().slice(0,10);
+// Dates
+const dateOnly = d => d.toISOString().slice(0, 10);
 const now = new Date();
 
-$("#todayDate").textContent = now.toLocaleDateString(undefined,{
-  weekday:"short",
-  day:"numeric",
-  month:"short",
-  year:"numeric"
-});
+if ($("#todayDate")) {
+  $("#todayDate").textContent = now.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+}
 
-$("#dateFrom").value = dateOnly(now);
-$("#dateTo").value = dateOnly(new Date(now.getTime()+7*86400000));
+if ($("#dateFrom")) $("#dateFrom").value = dateOnly(now);
 
-async function api(url, options={}) {
+if ($("#dateTo")) {
+  $("#dateTo").value = dateOnly(new Date(now.getTime() + 7 * 86400000));
+}
+
+// API helper
+async function api(url, options = {}) {
   const response = await fetch(url, {
-    headers:{"Content-Type":"application/json"},
+    headers: { "Content-Type": "application/json" },
     ...options
   });
 
   const data = await response.json().catch(() => ({
-    error:"Unexpected server response."
+    error: "Unexpected server response."
   }));
 
-  if (!response.ok) throw new Error(data.error || "Request failed.");
+  if (!response.ok) {
+    throw new Error(data.error || "Request failed.");
+  }
 
   return data;
 }
 
-function safeImage(url, name) {
-  if (!url) {
-    return `<span class="badge-fallback">${escapeHtml((name||"?").slice(0,1))}</span>`;
-  }
-
-  return `<img src="${escapeAttr(url)}" alt="${escapeAttr(name)} badge" loading="lazy" onerror="this.style.display='none'">`;
-}
-
+// Safe HTML helpers
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({
-    "&":"&amp;",
-    "<":"&lt;",
-    ">":"&gt;",
-    '"':"&quot;",
-    "'":"&#39;"
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
   }[c]));
 }
 
@@ -97,15 +103,27 @@ function escapeAttr(value) {
   return escapeHtml(value);
 }
 
+function safeImage(url, name) {
+  if (!url) {
+    return `<span class="badge-fallback">${escapeHtml((name || "?").slice(0, 1))}</span>`;
+  }
+
+  return `<img src="${escapeAttr(url)}"
+    alt="${escapeAttr(name)} badge"
+    loading="lazy"
+    onerror="this.style.display='none'">`;
+}
+
+// Fixtures
 function fixtureMarkup(m) {
   const date = new Date(m.utcDate);
 
-  const when = date.toLocaleString(undefined,{
-    weekday:"short",
-    day:"numeric",
-    month:"short",
-    hour:"2-digit",
-    minute:"2-digit"
+  const when = date.toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit"
   });
 
   const score =
@@ -117,18 +135,21 @@ function fixtureMarkup(m) {
     <div class="fixture-meta">
       <div class="fixture-comp">${escapeHtml(m.competition)}</div>
       ${escapeHtml(when)}<br>
-      ${escapeHtml((m.status||"").replaceAll("_"," "))}
+      ${escapeHtml((m.status || "").replaceAll("_", " "))}
     </div>
+
     <div class="teams">
       <div class="team">
-        ${safeImage(m.homeCrest,m.homeTeam)}
+        ${safeImage(m.homeCrest, m.homeTeam)}
         <span>${escapeHtml(m.homeTeam)}</span>
       </div>
+
       <div class="team">
-        ${safeImage(m.awayCrest,m.awayTeam)}
+        ${safeImage(m.awayCrest, m.awayTeam)}
         <span>${escapeHtml(m.awayTeam)}</span>
       </div>
     </div>
+
     <div class="score">${escapeHtml(score)}</div>
   </article>`;
 }
@@ -142,7 +163,8 @@ async function loadFixtures() {
 
   try {
     const from = $("#dateFrom")?.value || dateOnly(new Date());
-    const to = $("#dateTo")?.value || dateOnly(new Date(Date.now()+7*86400000));
+    const to = $("#dateTo")?.value ||
+      dateOnly(new Date(Date.now() + 7 * 86400000));
 
     const data = await api(
       `/api/fixtures?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
@@ -158,7 +180,9 @@ async function loadFixtures() {
 
     if ($("#homeFixtures")) {
       $("#homeFixtures").innerHTML =
-        markup.slice(0,12000) || `<div class="empty">No fixtures available.</div>`;
+        matches.length
+          ? matches.slice(0, 12).map(fixtureMarkup).join("")
+          : `<div class="empty">No fixtures available.</div>`;
     }
 
   } catch (err) {
@@ -172,11 +196,9 @@ async function loadFixtures() {
   }
 }
 
-$("#loadFixtures").addEventListener("click", loadFixtures);
+$("#loadFixtures")?.addEventListener("click", loadFixtures);
 
-
-// NEWS
-
+// News
 async function loadNews(type, selector) {
   const target = $(selector);
 
@@ -185,10 +207,11 @@ async function loadNews(type, selector) {
   target.innerHTML = `<div class="loading">Loading news…</div>`;
 
   try {
-    const data = await api(`/api/news?type=${type}`);
+    const data = await api(`/api/news?type=${encodeURIComponent(type)}`);
+    const items = data.items || [];
 
-    target.innerHTML = data.items.length
-      ? data.items.map(item => `
+    target.innerHTML = items.length
+      ? items.map(item => `
         <article class="news-card">
           <div class="news-meta">
             ${escapeHtml(item.source)} ·
@@ -196,8 +219,11 @@ async function loadNews(type, selector) {
               ? escapeHtml(new Date(item.publishedAt).toLocaleDateString())
               : "Date unavailable"}
           </div>
+
           <h3>${escapeHtml(item.title)}</h3>
+
           <p>${escapeHtml(item.summary || "Open the publisher's article for details.")}</p>
+
           ${item.url
             ? `<a href="${escapeAttr(item.url)}" target="_blank" rel="noopener noreferrer">Read original story ↗</a>`
             : ""}
@@ -210,32 +236,37 @@ async function loadNews(type, selector) {
   }
 }
 
-
-// SERVER CONNECTION
-
+// Server connection
 async function checkHealth() {
   try {
     const data = await api("/api/health");
 
-    $("#dataStatus").textContent =
-      data.footballDataConfigured ? "Football data configured" : "Setup required";
+    if ($("#dataStatus")) {
+      $("#dataStatus").textContent =
+        data.footballDataConfigured ? "Football data configured" : "Setup required";
+    }
 
-    $("#dataStatusText").textContent =
-      data.footballDataConfigured
-        ? "Football data provider is configured."
-        : "Add your football-data.org API token in the hosting environment.";
+    if ($("#dataStatusText")) {
+      $("#dataStatusText").textContent =
+        data.footballDataConfigured
+          ? "Football data provider is configured."
+          : "Add your football-data.org API token in the hosting environment.";
+    }
 
   } catch {
-    $("#dataStatus").textContent = "Connection unavailable";
-    $("#dataStatusText").textContent = "The server could not be reached.";
+    if ($("#dataStatus")) {
+      $("#dataStatus").textContent = "Connection unavailable";
+    }
+
+    if ($("#dataStatusText")) {
+      $("#dataStatusText").textContent = "The server could not be reached.";
+    }
   }
 }
 
-
-// BETPAWA BOOKING CODE
-
+// BetPawa booking code
 function openBetpawa() {
-  const code = $("#bookingCode").value.trim().toUpperCase();
+  const code = $("#bookingCode")?.value.trim().toUpperCase();
 
   if (!code) {
     alert("Enter your BetPawa booking code first.");
@@ -243,16 +274,13 @@ function openBetpawa() {
   }
 
   const url = `${BETPAWA_URL}?bookingCode=${encodeURIComponent(code)}`;
-
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-$("#openBetpawa").addEventListener("click", openBetpawa);
+$("#openBetpawa")?.addEventListener("click", openBetpawa);
 
-
-// BET SLIP ANALYSER
-
-$("#analyzeSlip").addEventListener("click", async () => {
+// Bet Slip Analyzer
+$("#analyzeSlip")?.addEventListener("click", async () => {
   const button = $("#analyzeSlip");
   const target = $("#slipResults");
 
@@ -265,46 +293,54 @@ $("#analyzeSlip").addEventListener("click", async () => {
 
   try {
     const data = await api("/api/slip/analyze", {
-      method:"POST",
-      body:JSON.stringify({
-        slipText:$("#slipText").value
+      method: "POST",
+      body: JSON.stringify({
+        slipText: $("#slipText").value
       })
     });
+
+    const selections = data.selections || [];
+    const errors = data.errors || [];
 
     target.innerHTML = `
       <div class="result-summary">
         <div class="result-box">
           <small>SELECTIONS</small>
-          <strong>${data.selectionCount}</strong>
+          <strong>${escapeHtml(data.selectionCount)}</strong>
         </div>
+
         <div class="result-box">
           <small>COMBINED ODDS</small>
-          <strong>${data.combinedOdds}</strong>
+          <strong>${escapeHtml(data.combinedOdds)}</strong>
         </div>
+
         <div class="result-box">
           <small>ODDS-IMPLIED COMBINED CHANCE</small>
-          <strong>${data.combinedImpliedProbability}%</strong>
+          <strong>${escapeHtml(data.combinedImpliedProbability)}%</strong>
         </div>
       </div>
 
-      ${data.selections.map((s,i) => `
+      ${selections.map((s, i) => `
         <article class="selection-result">
-          <h4>${i+1}. ${escapeHtml(s.fixture)}</h4>
+          <h4>${i + 1}. ${escapeHtml(s.fixture)}</h4>
+
           <p>${escapeHtml(s.market)} · <b>${escapeHtml(s.pick)}</b></p>
+
           <p>
-            Odds: <b>${s.odds.toFixed(2)}</b> ·
-            Implied probability: ${s.impliedProbability}%
+            Odds: <b>${Number(s.odds).toFixed(2)}</b> ·
+            Implied probability: ${escapeHtml(s.impliedProbability)}%
           </p>
+
           <span class="risk">${escapeHtml(s.risk)}</span>
           <p>${escapeHtml(s.note)}</p>
         </article>
       `).join("")}
 
-      ${data.errors.length
-        ? `<div class="notice">Some lines were skipped:<br>${data.errors.map(escapeHtml).join("<br>")}</div>`
+      ${errors.length
+        ? `<div class="notice">Some lines were skipped:<br>${errors.map(escapeHtml).join("<br>")}</div>`
         : ""}
 
-      <p class="disclaimer">${escapeHtml(data.disclaimer)}</p>
+      <p class="disclaimer">${escapeHtml(data.disclaimer || "Informational estimates only. No guaranteed wins.")}</p>
     `;
 
   } catch (err) {
@@ -316,9 +352,7 @@ $("#analyzeSlip").addEventListener("click", async () => {
   }
 });
 
-
-// BET TRACKER
-
+// Bet Tracker
 const STORAGE_KEY = "njk-pawa-tracker-v1";
 
 function getBets() {
@@ -330,11 +364,11 @@ function getBets() {
 }
 
 function saveBets(bets) {
-  localStorage.setItem(STORAGE_KEY,JSON.stringify(bets));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(bets));
 }
 
 function fmtUGX(n) {
-  return "UGX " + Number(n||0).toLocaleString("en-UG");
+  return "UGX " + Number(n || 0).toLocaleString("en-UG");
 }
 
 function renderTracker() {
@@ -343,40 +377,56 @@ function renderTracker() {
   const settled = bets.filter(b => b.status !== "pending");
 
   const net = settled.reduce(
-    (sum,b) => sum + (b.status === "won" ? b.stake*(b.odds-1) : -b.stake),
+    (sum, b) => sum + (
+      b.status === "won"
+        ? b.stake * (b.odds - 1)
+        : -b.stake
+    ),
     0
   );
 
   const wins = settled.filter(b => b.status === "won").length;
 
-  $("#trackerNet").textContent = fmtUGX(net);
+  if ($("#trackerNet")) $("#trackerNet").textContent = fmtUGX(net);
 
-  $("#trackerWin").textContent =
-    (settled.length ? Math.round(wins/settled.length*100) : 0) + "%";
+  if ($("#trackerWin")) {
+    $("#trackerWin").textContent =
+      (settled.length ? Math.round(wins / settled.length * 100) : 0) + "%";
+  }
 
-  $("#trackerCount").textContent = String(bets.length);
+  if ($("#trackerCount")) {
+    $("#trackerCount").textContent = String(bets.length);
+  }
+
+  if (!$("#trackerList")) return;
 
   $("#trackerList").innerHTML = bets.length
     ? bets.slice().reverse().map(b => `
       <article class="tracker-item">
         <div>
           <b>${escapeHtml(b.match)}</b>
-          <p>${escapeHtml(b.selection)} · ${b.odds.toFixed(2)} · ${fmtUGX(b.stake)}</p>
-          <span class="risk">${b.status.toUpperCase()}</span>
+          <p>
+            ${escapeHtml(b.selection)} ·
+            ${Number(b.odds).toFixed(2)} ·
+            ${fmtUGX(b.stake)}
+          </p>
+          <span class="risk">${escapeHtml(b.status.toUpperCase())}</span>
         </div>
+
         <div class="tracker-actions">
           ${b.status === "pending"
-            ? `<button class="small-btn win" data-settle="${b.id}" data-status="won">Won</button>
-               <button class="small-btn loss" data-settle="${b.id}" data-status="lost">Lost</button>`
-            : `<button class="small-btn" data-settle="${b.id}" data-status="pending">Reopen</button>`}
-          <button class="small-btn" data-delete="${b.id}">Delete</button>
+            ? `<button class="small-btn win" data-settle="${escapeAttr(b.id)}" data-status="won">Won</button>
+               <button class="small-btn loss" data-settle="${escapeAttr(b.id)}" data-status="lost">Lost</button>`
+            : `<button class="small-btn" data-settle="${escapeAttr(b.id)}" data-status="pending">Reopen</button>`}
+
+          <button class="small-btn" data-delete="${escapeAttr(b.id)}">Delete</button>
         </div>
       </article>
     `).join("")
     : `<div class="empty">No bets recorded yet.</div>`;
 }
 
-$("#betForm").addEventListener("submit",e => {
+$("#betForm")?.addEventListener("submit", e => {
   e.preventDefault();
 
   const match = $("#betMatch").value.trim();
@@ -389,13 +439,13 @@ $("#betForm").addEventListener("submit",e => {
   const bets = getBets();
 
   bets.push({
-    id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     match,
     selection,
     odds,
     stake,
-    status:"pending",
-    createdAt:new Date().toISOString()
+    status: "pending",
+    createdAt: new Date().toISOString()
   });
 
   saveBets(bets);
@@ -403,7 +453,7 @@ $("#betForm").addEventListener("submit",e => {
   renderTracker();
 });
 
-$("#trackerList").addEventListener("click",e => {
+$("#trackerList")?.addEventListener("click", e => {
   const settle = e.target.closest("[data-settle]");
   const del = e.target.closest("[data-delete]");
 
@@ -412,7 +462,7 @@ $("#trackerList").addEventListener("click",e => {
   if (settle) {
     bets = bets.map(b =>
       b.id === settle.dataset.settle
-        ? {...b,status:settle.dataset.status}
+        ? { ...b, status: settle.dataset.status }
         : b
     );
 
@@ -427,9 +477,7 @@ $("#trackerList").addEventListener("click",e => {
   }
 });
 
-
-// INITIAL WEBSITE LOAD
-
+// Initial website load
 checkHealth();
 loadFixtures();
-loadNews("team","#homeNews");
+loadNews("team", "#homeNews");
