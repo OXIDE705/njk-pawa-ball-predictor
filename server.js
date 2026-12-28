@@ -50,6 +50,7 @@ app.use("/api", apiLimiter);
 
 const cache = new Map();
 const CACHE_TTL = 5 * 60 * 1000;
+const TEAM_FORM_CACHE_TTL = 6 * 60 * 60 * 1000;
 
 function cached(key) {
   const item = cache.get(key);
@@ -66,7 +67,7 @@ async function footballRequest(endpoint) {
 
   if (!token) {
     const err = new Error(
-      "Football data is not configured yet. Add FOOTBALL_DATA_TOKEN in your hosting environment."
+      "Football data is not configured. Check FOOTBALL_DATA_TOKEN in Render."
     );
     err.status = 503;
     throw err;
@@ -82,27 +83,16 @@ async function footballRequest(endpoint) {
   } catch (error) {
     console.error("[FOOTBALL DATA NETWORK ERROR]", {
       endpoint,
-      name: error.name,
       message: error.message,
-      causeName: error.cause?.name || null,
-      causeMessage: error.cause?.message || null,
-      causeCode: error.cause?.code || null,
-      causeErrno: error.cause?.errno || null,
-      causeSyscall: error.cause?.syscall || null,
-      causeAddress: error.cause?.address || null,
-      causePort: error.cause?.port || null
+      cause: error.cause?.message || null,
+      code: error.cause?.code || null
     });
 
     const err = new Error(
-      "Unable to connect to the football data provider. Please try again."
+      "Unable to connect to the football data provider."
     );
-
     err.status = 502;
-    err.detail =
-      error.cause?.code ||
-      error.cause?.message ||
-      error.message;
-
+    err.detail = error.cause?.code || error.message;
     throw err;
   }
 
@@ -140,7 +130,6 @@ app.get("/api/health", (req, res) => {
 app.get("/api/fixtures", async (req, res, next) => {
   try {
     const from = req.query.from || new Date().toISOString().slice(0, 10);
-
     const to = req.query.to ||
       new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 
@@ -234,7 +223,6 @@ app.get("/api/news", async (req, res, next) => {
 
       for (const item of (feed.items || [])) {
         const title = item.title || "";
-
         const description = (
           item.contentSnippet || item.content || ""
         ).replace(/<[^>]*>/g, "").slice(0, 360);
@@ -262,9 +250,7 @@ app.get("/api/news", async (req, res, next) => {
     items = items
       .filter(item => {
         const key = item.title.toLowerCase();
-
         if (!key || seen.has(key)) return false;
-
         seen.add(key);
         return true;
       })
@@ -307,7 +293,6 @@ app.post("/api/slip/analyze", (req, res) => {
   }
 
   const lines = raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-
   const selections = [];
   const errors = [];
 
@@ -369,14 +354,12 @@ app.post("/api/slip/analyze", (req, res) => {
     1
   );
 
-  const combinedImplied = 1 / combinedOdds;
-
   res.json({
     selections,
     selectionCount: selections.length,
     combinedOdds: Number(combinedOdds.toFixed(2)),
     combinedImpliedProbability: Number(
-      (combinedImplied * 100).toFixed(2)
+      ((1 / combinedOdds) * 100).toFixed(2)
     ),
     errors,
     disclaimer: "This is a mathematical reading of the odds supplied. It does not verify the BetPawa booking code, confirm current prices, or guarantee an outcome."
@@ -384,32 +367,76 @@ app.post("/api/slip/analyze", (req, res) => {
 });
 
 // MATCH ANALYSIS ENGINE
-const TEAM_FORM_CACHE_TTL = 6 * 60 * 60 * 1000;
 
-async function getTeamRecentForm(teamId) {
-  const cacheKey = `team-form-${teamId}`;
-  const cachedData = cache.get(cacheKey);
+// Retrieve recent completed matches through the general matches endpoint.
+// This avoids depending entirely on the team-specific endpoint that returned HTTP 500.
+async function getRecentCompletedMatches() {
+  const cacheKey = "recent-completed-matches";
+  const existing = cache.get(cacheKey);
 
   if (
-    cachedData &&
-    Date.now() - cachedData.time < TEAM_FORM_CACHE_TTL
+    existing &&
+    Date.now() - existing.time < TEAM_FORM_CACHE_TTL
   ) {
-    return cachedData.data;
+    return existing.data;
   }
 
+  const today = new Date();
+  const dateTo = new Date(today);
+  dateTo.setUTCDate(dateTo.getUTCDate() - 1);
+
+  const dateFrom = new Date(dateTo);
+  dateFrom.setUTCDate(dateFrom.getUTCDate() - 90);
+
+  const from = dateFrom.toISOString().slice(0, 10);
+  const to = dateTo.toISOString().slice(0, 10);
+
   const data = await footballRequest(
-    `/teams/${teamId}/matches?status=FINISHED&limit=10`
+    `/matches?dateFrom=${from}&dateTo=${to}`
   );
 
   const matches = (data.matches || [])
     .filter(match =>
       match.status === "FINISHED" &&
+      match.homeTeam?.id &&
+      match.awayTeam?.id &&
       Number.isFinite(match.score?.fullTime?.home) &&
       Number.isFinite(match.score?.fullTime?.away)
     )
+    .sort((a, b) =>
+      new Date(b.utcDate) - new Date(a.utcDate)
+    );
+
+  cache.set(cacheKey, {
+    time: Date.now(),
+    data: matches
+  });
+
+  return matches;
+}
+
+async function getTeamRecentForm(teamId) {
+  const cacheKey = `team-form-${teamId}`;
+  const existing = cache.get(cacheKey);
+
+  if (
+    existing &&
+    Date.now() - existing.time < TEAM_FORM_CACHE_TTL
+  ) {
+    return existing.data;
+  }
+
+  const allMatches = await getRecentCompletedMatches();
+
+  const matches = allMatches
+    .filter(match =>
+      String(match.homeTeam.id) === String(teamId) ||
+      String(match.awayTeam.id) === String(teamId)
+    )
+    .slice(0, 10)
     .map(match => {
       const isHome =
-        String(match.homeTeam?.id) === String(teamId);
+        String(match.homeTeam.id) === String(teamId);
 
       return {
         goalsFor: isHome
@@ -515,7 +542,7 @@ app.post("/api/match-analysis", async (req, res) => {
 
     if (homeForm.length < 5 || awayForm.length < 5) {
       return res.status(422).json({
-        error: "Not enough recent match data to produce a meaningful estimate.",
+        error: "Not enough recent completed match data is available for both teams. Please try another fixture.",
         homeMatches: homeForm.length,
         awayMatches: awayForm.length
       });
@@ -527,7 +554,6 @@ app.post("/api/match-analysis", async (req, res) => {
 
     const homeScored = average(homeForm, "goalsFor");
     const homeConceded = average(homeForm, "goalsAgainst");
-
     const awayScored = average(awayForm, "goalsFor");
     const awayConceded = average(awayForm, "goalsAgainst");
 
@@ -561,7 +587,7 @@ app.post("/api/match-analysis", async (req, res) => {
       homeMatchesUsed: homeForm.length,
       awayMatchesUsed: awayForm.length,
       predictions,
-      disclaimer: "Statistical estimates based on recent scores only. Not calibrated or guaranteed. Injuries, suspensions and bookmaker odds are not included."
+      disclaimer: "Statistical estimates based on recent completed scores only. Not calibrated or guaranteed. Injuries, suspensions and bookmaker odds are not included."
     });
 
   } catch (error) {
@@ -603,9 +629,7 @@ app.use((err, req, res, next) => {
 
 // HOMEPAGE FALLBACK
 app.use((req, res, next) => {
-  if (req.method !== "GET") {
-    return next();
-  }
+  if (req.method !== "GET") return next();
 
   res.sendFile(
     path.join(__dirname, "public", "index.html"),
