@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -8,14 +9,17 @@ const path = require("path");
 
 const app = express();
 app.set("trust proxy", 1);
+
 const PORT = process.env.PORT || 3000;
 const API_BASE = "https://api.football-data.org/v4";
+
 const parser = new Parser({
   timeout: 10000,
   headers: { "User-Agent": "NJK-Pawa-Ball-Predictor/1.0" }
 });
 
 app.disable("x-powered-by");
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -30,6 +34,7 @@ app.use(helmet({
     }
   }
 }));
+
 app.use(express.json({ limit: "100kb" }));
 app.use(express.static(path.join(__dirname, "public"), { maxAge: "1h" }));
 
@@ -40,6 +45,7 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many requests. Please wait a moment and try again." }
 });
+
 app.use("/api", apiLimiter);
 
 const cache = new Map();
@@ -50,35 +56,47 @@ function cached(key) {
   if (!item || Date.now() - item.time > CACHE_TTL) return null;
   return item.value;
 }
+
 function setCache(key, value) {
   cache.set(key, { time: Date.now(), value });
 }
 
 async function footballRequest(endpoint) {
   const token = process.env.FOOTBALL_DATA_TOKEN;
+
   if (!token) {
-    const err = new Error("Football data is not configured yet. Add FOOTBALL_DATA_TOKEN in your hosting environment.");
+    const err = new Error(
+      "Football data is not configured yet. Add FOOTBALL_DATA_TOKEN in your hosting environment."
+    );
     err.status = 503;
     throw err;
   }
+
   const response = await fetch(`${API_BASE}${endpoint}`, {
     headers: { "X-Auth-Token": token },
     signal: AbortSignal.timeout(15000)
   });
+
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
+
     const err = new Error(
-      response.status === 403 ? "Your football-data.org plan does not allow this data." :
-      response.status === 429 ? "Football data request limit reached. Please try again later." :
-      `Football data provider returned ${response.status}.`
+      response.status === 403
+        ? "Your football-data.org plan does not allow this data."
+        : response.status === 429
+          ? "Football data request limit reached. Please try again later."
+          : `Football data provider returned ${response.status}.`
     );
+
     err.status = response.status;
     err.detail = detail.slice(0, 250);
     throw err;
   }
+
   return response.json();
 }
 
+// HEALTH CHECK
 app.get("/api/health", (req, res) => {
   res.json({
     service: "NJK Pawa Ball Predictor API",
@@ -89,17 +107,32 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// FOOTBALL FIXTURES
 app.get("/api/fixtures", async (req, res, next) => {
   try {
     const from = req.query.from || new Date().toISOString().slice(0, 10);
-    const to = req.query.to || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-      return res.status(400).json({ error: "Dates must use YYYY-MM-DD." });
+
+    const to = req.query.to ||
+      new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(to)
+    ) {
+      return res.status(400).json({
+        error: "Dates must use YYYY-MM-DD."
+      });
     }
+
     const key = `fixtures:${from}:${to}`;
     const old = cached(key);
+
     if (old) return res.json({ ...old, cached: true });
-    const data = await footballRequest(`/matches?dateFrom=${from}&dateTo=${to}`);
+
+    const data = await footballRequest(
+      `/matches?dateFrom=${from}&dateTo=${to}`
+    );
+
     const matches = (data.matches || []).map(m => ({
       id: m.id,
       utcDate: m.utcDate,
@@ -107,22 +140,33 @@ app.get("/api/fixtures", async (req, res, next) => {
       matchday: m.matchday,
       competition: m.competition?.name || "Football",
       competitionCode: m.competition?.code || "",
-homeTeam: m.homeTeam?.name || "Home team",
-awayTeam: m.awayTeam?.name || "Away team",
-homeTeamId: m.homeTeam?.id || null,
-awayTeamId: m.awayTeam?.id || null,
+      homeTeam: m.homeTeam?.name || "Home team",
+      awayTeam: m.awayTeam?.name || "Away team",
+      homeTeamId: m.homeTeam?.id || null,
+      awayTeamId: m.awayTeam?.id || null,
       homeCrest: m.homeTeam?.crest || "",
       awayCrest: m.awayTeam?.crest || "",
       homeScore: m.score?.fullTime?.home ?? null,
       awayScore: m.score?.fullTime?.away ?? null,
       venue: m.venue || ""
     }));
-    const result = { matches, count: matches.length, source: "football-data.org", cached: false };
+
+    const result = {
+      matches,
+      count: matches.length,
+      source: "football-data.org",
+      cached: false
+    };
+
     setCache(key, result);
     res.json(result);
-  } catch (err) { next(err); }
+
+  } catch (err) {
+    next(err);
+  }
 });
 
+// TEAM NEWS AND TRANSFERS
 const FEEDS = {
   team: [
     "https://feeds.bbci.co.uk/sport/football/rss.xml",
@@ -133,25 +177,46 @@ const FEEDS = {
     "https://www.skysports.com/rss/11095"
   ]
 };
-const TRANSFER_WORDS = /transfer|signing|signed|joins|joined|loan|deal|bid|contract|move|departure|exit|agreed terms/i;
-const TEAM_WORDS = /injury|injured|fitness|squad|manager|coach|suspended|suspension|press conference|team news|returns|returning|unavailable|lineup|line-up/i;
+
+const TRANSFER_WORDS =
+  /transfer|signing|signed|joins|joined|loan|deal|bid|contract|move|departure|exit|agreed terms/i;
+
+const TEAM_WORDS =
+  /injury|injured|fitness|squad|manager|coach|suspended|suspension|press conference|team news|returns|returning|unavailable|lineup|line-up/i;
 
 app.get("/api/news", async (req, res, next) => {
   try {
     const type = req.query.type === "transfers" ? "transfers" : "team";
     const key = `news:${type}`;
+
     const old = cached(key);
     if (old) return res.json({ ...old, cached: true });
-    const results = await Promise.allSettled(FEEDS[type].map(url => parser.parseURL(url)));
+
+    const results = await Promise.allSettled(
+      FEEDS[type].map(url => parser.parseURL(url))
+    );
+
     let items = [];
+
     for (const result of results) {
       if (result.status !== "fulfilled") continue;
+
       const feed = result.value;
+
       for (const item of (feed.items || [])) {
         const title = item.title || "";
-        const description = (item.contentSnippet || item.content || "").replace(/<[^>]*>/g, "").slice(0, 360);
+
+        const description = (
+          item.contentSnippet || item.content || ""
+        ).replace(/<[^>]*>/g, "").slice(0, 360);
+
         const text = `${title} ${description}`;
-        if (type === "transfers" ? TRANSFER_WORDS.test(text) : TEAM_WORDS.test(text)) {
+
+        if (
+          type === "transfers"
+            ? TRANSFER_WORDS.test(text)
+            : TEAM_WORDS.test(text)
+        ) {
           items.push({
             title,
             summary: description,
@@ -162,85 +227,144 @@ app.get("/api/news", async (req, res, next) => {
         }
       }
     }
+
     const seen = new Set();
-    items = items.filter(item => {
-      const k = item.title.toLowerCase();
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    }).sort((a,b) => new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)).slice(0, 24);
-    const result = { type, items, count: items.length, note: "Headlines are sourced from external publishers. Transfer reports may be rumours; check the original article." };
+
+    items = items
+      .filter(item => {
+        const key = item.title.toLowerCase();
+
+        if (!key || seen.has(key)) return false;
+
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) =>
+        new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0)
+      )
+      .slice(0, 24);
+
+    const result = {
+      type,
+      items,
+      count: items.length,
+      note: "Headlines are sourced from external publishers. Transfer reports may be rumours; check the original article."
+    };
+
     setCache(key, result);
     res.json(result);
-  } catch (err) { next(err); }
+
+  } catch (err) {
+    next(err);
+  }
 });
 
-// Parses only selections supplied by the visitor. It does not claim to retrieve or verify a BetPawa code.
+// BET SLIP ANALYSER
 app.post("/api/slip/analyze", (req, res) => {
-  const raw = typeof req.body?.slipText === "string" ? req.body.slipText.trim() : "";
-  if (!raw) return res.status(400).json({ error: "Paste your loaded BetPawa selections first." });
-  if (raw.length > 12000) return res.status(400).json({ error: "Slip text is too long." });
+  const raw = typeof req.body?.slipText === "string"
+    ? req.body.slipText.trim()
+    : "";
+
+  if (!raw) {
+    return res.status(400).json({
+      error: "Paste your loaded BetPawa selections first."
+    });
+  }
+
+  if (raw.length > 12000) {
+    return res.status(400).json({
+      error: "Slip text is too long."
+    });
+  }
 
   const lines = raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+
   const selections = [];
   const errors = [];
 
   lines.forEach((line, index) => {
-    // Required format: Home vs Away | Market | Selection | Decimal odds
     const parts = line.split("|").map(x => x.trim());
+
     if (parts.length !== 4) {
-      errors.push(`Line ${index + 1}: use Fixture | Market | Selection | Odds`);
+      errors.push(
+        `Line ${index + 1}: use Fixture | Market | Selection | Odds`
+      );
       return;
     }
+
     const [fixture, market, pick, oddsText] = parts;
     const odds = Number(oddsText.replace(",", "."));
-    if (!fixture || !market || !pick || !Number.isFinite(odds) || odds <= 1 || odds > 1000) {
-      errors.push(`Line ${index + 1}: check the fixture, market, selection and decimal odds.`);
+
+    if (
+      !fixture ||
+      !market ||
+      !pick ||
+      !Number.isFinite(odds) ||
+      odds <= 1 ||
+      odds > 1000
+    ) {
+      errors.push(
+        `Line ${index + 1}: check the fixture, market, selection and decimal odds.`
+      );
       return;
     }
+
     const impliedProbability = 1 / odds;
-    const risk = odds <= 1.5 ? "Lower relative odds risk" : odds <= 2.5 ? "Medium relative odds risk" : "Higher relative odds risk";
+
+    const risk = odds <= 1.5
+      ? "Lower relative odds risk"
+      : odds <= 2.5
+        ? "Medium relative odds risk"
+        : "Higher relative odds risk";
+
     selections.push({
-      fixture, market, pick, odds,
+      fixture,
+      market,
+      pick,
+      odds,
       impliedProbability: Number((impliedProbability * 100).toFixed(1)),
       risk,
       note: "Odds-implied probability only. This is not an independently verified match prediction."
     });
   });
 
-  if (!selections.length) return res.status(400).json({ error: "No valid selections found.", details: errors });
-  const combinedOdds = selections.reduce((total, item) => total * item.odds, 1);
+  if (!selections.length) {
+    return res.status(400).json({
+      error: "No valid selections found.",
+      details: errors
+    });
+  }
+
+  const combinedOdds = selections.reduce(
+    (total, item) => total * item.odds,
+    1
+  );
+
   const combinedImplied = 1 / combinedOdds;
+
   res.json({
     selections,
     selectionCount: selections.length,
     combinedOdds: Number(combinedOdds.toFixed(2)),
-    combinedImpliedProbability: Number((combinedImplied * 100).toFixed(2)),
+    combinedImpliedProbability: Number(
+      (combinedImplied * 100).toFixed(2)
+    ),
     errors,
     disclaimer: "This is a mathematical reading of the odds supplied. It does not verify the BetPawa booking code, confirm current prices, or guarantee an outcome."
   });
 });
 
-app.use((err, req, res, next) => {
-  console.error("[API]", err.message);
-  res.status(err.status || 500).json({
-    error: err.status && err.status < 500 ? err.message : "The service could not complete that request. Please try again later.",
-    ...(process.env.NODE_ENV !== "production" && err.detail ? { detail: err.detail } : {})
-  });
-});
-
-app.get("*", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
-});
-
-// OXIDE MATCH ANALYSIS ENGINE
+// MATCH ANALYSIS ENGINE
 const TEAM_FORM_CACHE_TTL = 6 * 60 * 60 * 1000;
 
 async function getTeamRecentForm(teamId) {
   const cacheKey = `team-form-${teamId}`;
   const cachedData = cache.get(cacheKey);
 
-  if (cachedData && Date.now() - cachedData.time < TEAM_FORM_CACHE_TTL) {
+  if (
+    cachedData &&
+    Date.now() - cachedData.time < TEAM_FORM_CACHE_TTL
+  ) {
     return cachedData.data;
   }
 
@@ -251,16 +375,18 @@ async function getTeamRecentForm(teamId) {
   const matches = (data.matches || [])
     .filter(match =>
       match.status === "FINISHED" &&
-      match.score?.fullTime?.home !== null &&
-      match.score?.fullTime?.away !== null
+      Number.isFinite(match.score?.fullTime?.home) &&
+      Number.isFinite(match.score?.fullTime?.away)
     )
     .map(match => {
-      const isHome = String(match.homeTeam?.id) === String(teamId);
+      const isHome =
+        String(match.homeTeam?.id) === String(teamId);
 
       return {
         goalsFor: isHome
           ? match.score.fullTime.home
           : match.score.fullTime.away,
+
         goalsAgainst: isHome
           ? match.score.fullTime.away
           : match.score.fullTime.home
@@ -274,6 +400,7 @@ async function getTeamRecentForm(teamId) {
 
   return matches;
 }
+
 function poissonProbability(lambda, goals) {
   let factorial = 1;
 
@@ -281,11 +408,14 @@ function poissonProbability(lambda, goals) {
     factorial *= i;
   }
 
-  return (Math.exp(-lambda) * Math.pow(lambda, goals)) / factorial;
+  return (
+    Math.exp(-lambda) * Math.pow(lambda, goals)
+  ) / factorial;
 }
 
 function calculateMatchProbabilities(homeGoals, awayGoals) {
   const MAX_GOALS = 10;
+
   let homeWin = 0;
   let draw = 0;
   let awayWin = 0;
@@ -307,6 +437,7 @@ function calculateMatchProbabilities(homeGoals, awayGoals) {
       if (h + a >= 2) over15 += probability;
       if (h + a >= 3) over25 += probability;
       if (h + a >= 4) over35 += probability;
+
       if (h > 0 && a > 0) bttsYes += probability;
     }
   }
@@ -328,9 +459,15 @@ function calculateMatchProbabilities(homeGoals, awayGoals) {
     bttsNo: 1 - bttsYes
   };
 }
+
 app.post("/api/match-analysis", async (req, res) => {
   try {
-    const { homeTeamId, awayTeamId, homeTeam, awayTeam } = req.body;
+    const {
+      homeTeamId,
+      awayTeamId,
+      homeTeam,
+      awayTeam
+    } = req.body;
 
     if (
       !Number.isInteger(Number(homeTeamId)) ||
@@ -356,10 +493,12 @@ app.post("/api/match-analysis", async (req, res) => {
     }
 
     const average = (matches, key) =>
-      matches.reduce((sum, match) => sum + match[key], 0) / matches.length;
+      matches.reduce((sum, match) => sum + match[key], 0) /
+      matches.length;
 
     const homeScored = average(homeForm, "goalsFor");
     const homeConceded = average(homeForm, "goalsAgainst");
+
     const awayScored = average(awayForm, "goalsFor");
     const awayConceded = average(awayForm, "goalsAgainst");
 
@@ -395,6 +534,7 @@ app.post("/api/match-analysis", async (req, res) => {
       predictions,
       disclaimer: "Statistical estimates based on recent scores only. Not calibrated or guaranteed. Injuries, suspensions and bookmaker odds are not included."
     });
+
   } catch (error) {
     console.error("Match analysis error:", {
       message: error.message,
@@ -407,4 +547,39 @@ app.post("/api/match-analysis", async (req, res) => {
       detail: error.detail || null
     });
   }
+});
+
+// CENTRAL ERROR HANDLER
+app.use((err, req, res, next) => {
+  console.error("[API]", err.message);
+
+  res.status(err.status || 500).json({
+    error:
+      err.status && err.status < 500
+        ? err.message
+        : "The service could not complete that request. Please try again later.",
+
+    ...(process.env.NODE_ENV !== "production" && err.detail
+      ? { detail: err.detail }
+      : {})
+  });
+});
+
+// HOMEPAGE FALLBACK
+app.use((req, res, next) => {
+  if (req.method !== "GET") {
+    return next();
+  }
+
+  res.sendFile(
+    path.join(__dirname, "public", "index.html"),
+    err => {
+      if (err) next(err);
+    }
+  );
+});
+
+// START SERVER — REQUIRED FOR RENDER
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`NJK Pawa Ball Predictor running on port ${PORT}`);
 });
