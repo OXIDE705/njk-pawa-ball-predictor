@@ -13,7 +13,6 @@ function showPage(name) {
   $$(".page").forEach(p =>
     p.classList.toggle("active", p.id === `page-${name}`)
   );
-
   $$(".nav-link").forEach(b =>
     b.classList.toggle("active", b.dataset.page === name)
   );
@@ -23,7 +22,6 @@ function showPage(name) {
   $("#menuToggle").setAttribute("aria-expanded","false");
 
   window.scrollTo({top:0,behavior:"smooth"});
-
   if (name === "fixtures") loadFixtures();
   if (name === "analysis") loadAnalysisFixtures();
   if (name === "team-news") loadNews("team", "#teamNews");
@@ -59,7 +57,6 @@ $("#todayDate").textContent = now.toLocaleDateString(undefined,{
   month:"short",
   year:"numeric"
 });
-
 $("#dateFrom").value = dateOnly(now);
 $("#dateTo").value = dateOnly(new Date(now.getTime()+7*86400000));
 
@@ -151,8 +148,9 @@ async function loadFixtures() {
       `/api/fixtures?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
     );
 
-    const markup = data.matches.length
-      ? data.matches.map(fixtureMarkup).join("")
+    const matches = data.matches || [];
+    const markup = matches.length
+      ? matches.map(fixtureMarkup).join("")
       : `<div class="empty">No fixtures were returned for these dates. Try another date range.</div>`;
 
     if (target) target.innerHTML = markup;
@@ -161,7 +159,6 @@ async function loadFixtures() {
       $("#homeFixtures").innerHTML =
         markup.slice(0,12000) || `<div class="empty">No fixtures available.</div>`;
     }
-
   } catch (err) {
     const msg = `<div class="empty">
       ${escapeHtml(err.message)}<br><br>
@@ -176,18 +173,106 @@ async function loadFixtures() {
 $("#loadFixtures").addEventListener("click", loadFixtures);
 
 
-// AUTOMATIC MATCH ANALYSIS FIXTURE SELECTOR
+// MATCH ANALYSIS — AUTOMATIC FIXTURE CARDS
+
+function analysisDate(match) {
+  const date = new Date(match.utcDate);
+
+  if (Number.isNaN(date.getTime())) return "Kick-off time unavailable";
+
+  return date.toLocaleString(undefined,{
+    weekday:"short",
+    day:"numeric",
+    month:"short",
+    hour:"2-digit",
+    minute:"2-digit"
+  });
+}
+
+function renderAnalysisFixtures() {
+  const list = $("#analysisFixturesList");
+  const count = $("#analysisFixtureCount");
+  const search = ($("#analysisSearch")?.value || "").trim().toLowerCase();
+
+  if (!list) return;
+
+  const filtered = analysisFixtures.filter(match => {
+    const text = [
+      match.homeTeam,
+      match.awayTeam,
+      match.competition
+    ].join(" ").toLowerCase();
+
+    return text.includes(search);
+  });
+
+  if (count) {
+    count.textContent = search
+      ? `Showing ${filtered.length} of ${analysisFixtures.length} matches`
+      : `${analysisFixtures.length} upcoming matches available`;
+  }
+
+  if (!filtered.length) {
+    list.innerHTML = analysisFixtures.length
+      ? `<div class="analysis-empty">No matches found. Try another team or competition name.</div>`
+      : `<div class="analysis-empty">No upcoming matches are available right now. Please refresh later.</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(match => {
+    const id = escapeAttr(match.id);
+    const status = (match.status || "SCHEDULED").replaceAll("_"," ");
+
+    return `
+      <article class="analysis-match-card" data-match-id="${id}">
+        <div class="analysis-match-top">
+          <span class="analysis-competition">${escapeHtml(match.competition || "Football")}</span>
+          <span class="analysis-status">${escapeHtml(status)}</span>
+        </div>
+
+        <div class="analysis-teams">
+          <div class="analysis-team">
+            ${safeImage(match.homeCrest,match.homeTeam)}
+            <span>${escapeHtml(match.homeTeam)}</span>
+          </div>
+
+          <span class="analysis-vs">VS</span>
+
+          <div class="analysis-team">
+            ${safeImage(match.awayCrest,match.awayTeam)}
+            <span>${escapeHtml(match.awayTeam)}</span>
+          </div>
+        </div>
+
+        <div class="analysis-match-footer">
+          <span class="analysis-kickoff">${escapeHtml(analysisDate(match))}</span>
+          <button class="primary-btn" type="button" data-analyse-match="${id}">
+            Analyse match
+          </button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
 
 async function loadAnalysisFixtures() {
-  const select = $("#analysisFixture");
+  const list = $("#analysisFixturesList");
+  const count = $("#analysisFixtureCount");
   const results = $("#analysisResults");
+  const refreshButton = $("#refreshAnalysisFixtures");
 
-  if (!select) return;
+  if (!list) return;
 
-  select.innerHTML = `<option value="">Loading upcoming matches...</option>`;
+  if (refreshButton) {
+    refreshButton.disabled = true;
+    refreshButton.textContent = "Loading…";
+  }
+
+  list.innerHTML = `<div class="loading">Loading upcoming football matches…</div>`;
+  if (count) count.textContent = "Fetching fixtures…";
 
   if (results) {
-    results.innerHTML = `<div class="loading">Loading available fixtures...</div>`;
+    results.innerHTML = `<p class="muted">Choose any fixture and tap Analyse match to view its statistical estimates.</p>`;
   }
 
   try {
@@ -206,73 +291,65 @@ async function loadAnalysisFixtures() {
       match.status !== "POSTPONED"
     );
 
-    if (!analysisFixtures.length) {
-      select.innerHTML = `<option value="">No suitable upcoming matches available</option>`;
+    renderAnalysisFixtures();
 
-      if (results) {
-        results.innerHTML = `<div class="empty">
-          No upcoming fixtures with team IDs were found. Please try again later.
-        </div>`;
-      }
+  } catch (err) {
+    analysisFixtures = [];
+    if (count) count.textContent = "Unable to load matches";
 
-      return;
-    }
-
-    select.innerHTML = `
-      <option value="">Choose a match to analyse</option>
-      ${analysisFixtures.map(match => {
-        const date = new Date(match.utcDate).toLocaleString(undefined,{
-          day:"numeric",
-          month:"short",
-          hour:"2-digit",
-          minute:"2-digit"
-        });
-
-        return `<option value="${escapeAttr(match.id)}">
-          ${escapeHtml(match.homeTeam)} vs ${escapeHtml(match.awayTeam)} · ${escapeHtml(date)}
-        </option>`;
-      }).join("")}
+    list.innerHTML = `
+      <div class="analysis-empty">
+        ${escapeHtml(err.message)}
+        <p>Please check your connection and try refreshing the fixtures.</p>
+      </div>
     `;
 
     if (results) {
-      results.innerHTML = `<p class="muted">
-        ${analysisFixtures.length} matches available. Select one and tap Analyse match.
-      </p>`;
+      results.innerHTML = `<div class="notice">Match analysis fixtures could not be loaded.</div>`;
     }
-
-  } catch (err) {
-    select.innerHTML = `<option value="">Unable to load fixtures</option>`;
-
-    if (results) {
-      results.innerHTML = `<div class="notice">${escapeHtml(err.message)}</div>`;
+  } finally {
+    if (refreshButton) {
+      refreshButton.disabled = false;
+      refreshButton.textContent = "↻ Refresh fixtures";
     }
   }
 }
 
+$("#analysisSearch")?.addEventListener("input", renderAnalysisFixtures);
 
-// RUN MATCH ANALYSIS
+$("#refreshAnalysisFixtures")?.addEventListener("click", () => {
+  loadAnalysisFixtures();
+});
 
-const analysisButton = $("#runAnalysis");
 
-if (analysisButton) {
-  analysisButton.addEventListener("click", async () => {
-    const select = $("#analysisFixture");
-    const target = $("#analysisResults");
+// RUN ANALYSIS FROM THE SELECTED MATCH CARD
+
+const analysisList = $("#analysisFixturesList");
+
+if (analysisList) {
+  analysisList.addEventListener("click", async e => {
+    const button = e.target.closest("[data-analyse-match]");
+    if (!button) return;
 
     const selected = analysisFixtures.find(
-      match => String(match.id) === String(select.value)
+      match => String(match.id) === String(button.dataset.analyseMatch)
     );
 
-    if (!selected) {
-      target.innerHTML = `<div class="notice">Please select a match first.</div>`;
-      return;
+    const target = $("#analysisResults");
+    const card = button.closest(".analysis-match-card");
+
+    if (!selected || !target) return;
+
+    button.disabled = true;
+    button.textContent = "Analysing…";
+
+    if (card) {
+      card.classList.add("analysing");
+      card.classList.remove("analysed");
     }
 
-    analysisButton.disabled = true;
-    analysisButton.textContent = "Analysing match...";
-
     target.innerHTML = `<div class="loading">
-      Reviewing recent team results and calculating probabilities...
+      Reviewing recent team results and calculating probabilities…
     </div>`;
 
     try {
@@ -303,26 +380,29 @@ if (analysisButton) {
         bttsNo:"Both teams to score - No"
       };
 
+      const predictions = data.predictions || [];
+
       target.innerHTML = `
+        <h3>${escapeHtml(selected.homeTeam)} vs ${escapeHtml(selected.awayTeam)}</h3>
+
         <div class="result-summary">
           <div class="result-box">
             <small>HOME EXPECTED GOALS</small>
-            <strong>${data.expectedHomeGoals}</strong>
+            <strong>${escapeHtml(data.expectedHomeGoals)}</strong>
           </div>
           <div class="result-box">
             <small>AWAY EXPECTED GOALS</small>
-            <strong>${data.expectedAwayGoals}</strong>
+            <strong>${escapeHtml(data.expectedAwayGoals)}</strong>
           </div>
         </div>
 
         <h3>Estimated market probabilities</h3>
-
         <p class="muted">
-          Recent matches used: ${data.homeMatchesUsed} for ${escapeHtml(data.homeTeam)}
-          and ${data.awayMatchesUsed} for ${escapeHtml(data.awayTeam)}.
+          Recent matches used: ${escapeHtml(data.homeMatchesUsed)} for ${escapeHtml(data.homeTeam || selected.homeTeam)}
+          and ${escapeHtml(data.awayMatchesUsed)} for ${escapeHtml(data.awayTeam || selected.awayTeam)}.
         </p>
 
-        ${data.predictions.map((item,index) => `
+        ${predictions.length ? predictions.map((item,index) => `
           <article class="selection-result">
             <h4>${index + 1}. ${escapeHtml(marketNames[item.market] || item.market)}</h4>
             <p>
@@ -330,22 +410,29 @@ if (analysisButton) {
               <b>${Number(item.probability).toFixed(1)}%</b>
             </p>
           </article>
-        `).join("")}
+        `).join("") : `<div class="notice">No market estimates were returned for this match.</div>`}
 
-        <p class="disclaimer">${escapeHtml(data.disclaimer)}</p>
+        <p class="disclaimer">${escapeHtml(data.disclaimer || "Estimates only. No guaranteed wins.")}</p>
       `;
+
+      if (card) {
+        card.classList.remove("analysing");
+        card.classList.add("analysed");
+      }
 
     } catch (err) {
       target.innerHTML = `
         <div class="notice">${escapeHtml(err.message)}</div>
         <p class="muted">
           Some competitions may not provide enough recent team-match data
-          on the free football data plan.
+          on the free football data plan. Try another match.
         </p>
       `;
+
+      if (card) card.classList.remove("analysing");
     } finally {
-      analysisButton.disabled = false;
-      analysisButton.textContent = "Analyse match";
+      button.disabled = false;
+      button.textContent = "Analyse match";
     }
   });
 }
@@ -357,12 +444,10 @@ async function loadNews(type, selector) {
   const target = $(selector);
 
   if (!target) return;
-
   target.innerHTML = `<div class="loading">Loading news…</div>`;
 
   try {
     const data = await api(`/api/news?type=${type}`);
-
     target.innerHTML = data.items.length
       ? data.items.map(item => `
         <article class="news-card">
@@ -380,7 +465,6 @@ async function loadNews(type, selector) {
         </article>
       `).join("")
       : `<div class="empty">No matching headlines were available just now. Please try again later.</div>`;
-
   } catch (err) {
     target.innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
   }
@@ -395,7 +479,6 @@ async function checkHealth() {
 
     $("#dataStatus").textContent =
       data.footballDataConfigured ? "Football data configured" : "Setup required";
-
     $("#dataStatusText").textContent =
       data.footballDataConfigured
         ? "Football data provider is configured."
@@ -412,7 +495,6 @@ async function checkHealth() {
 
 function openBetpawa() {
   const code = $("#bookingCode").value.trim().toUpperCase();
-
   if (!code) {
     alert("Enter your BetPawa booking code first.");
     return;
@@ -434,7 +516,6 @@ $("#analyzeSlip").addEventListener("click", async () => {
 
   button.disabled = true;
   button.textContent = "Analyzing…";
-
   target.innerHTML = `<div class="loading">
     Checking the selection format and calculating odds…
   </div>`;
@@ -462,7 +543,6 @@ $("#analyzeSlip").addEventListener("click", async () => {
           <strong>${data.combinedImpliedProbability}%</strong>
         </div>
       </div>
-
       ${data.selections.map((s,i) => `
         <article class="selection-result">
           <h4>${i+1}. ${escapeHtml(s.fixture)}</h4>
@@ -475,7 +555,6 @@ $("#analyzeSlip").addEventListener("click", async () => {
           <p>${escapeHtml(s.note)}</p>
         </article>
       `).join("")}
-
       ${data.errors.length
         ? `<div class="notice">Some lines were skipped:<br>${data.errors.map(escapeHtml).join("<br>")}</div>`
         : ""}
@@ -516,7 +595,6 @@ function renderTracker() {
   const bets = getBets();
 
   const settled = bets.filter(b => b.status !== "pending");
-
   const net = settled.reduce(
     (sum,b) => sum + (b.status === "won" ? b.stake*(b.odds-1) : -b.stake),
     0
@@ -529,7 +607,6 @@ function renderTracker() {
     (settled.length ? Math.round(wins/settled.length*100) : 0) + "%";
 
   $("#trackerCount").textContent = String(bets.length);
-
   $("#trackerList").innerHTML = bets.length
     ? bets.slice().reverse().map(b => `
       <article class="tracker-item">
@@ -561,7 +638,6 @@ $("#betForm").addEventListener("submit",e => {
   if (!match || !selection || odds <= 1 || stake <= 0) return;
 
   const bets = getBets();
-
   bets.push({
     id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),
     match,
