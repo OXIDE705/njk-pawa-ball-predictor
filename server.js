@@ -396,11 +396,15 @@ app.post("/api/match-analysis", async (req, res) => {
       disclaimer: "Statistical estimates based on recent scores only. Not calibrated or guaranteed. Injuries, suspensions and bookmaker odds are not included."
     });
   } catch (error) {
-    console.error("Match analysis error:", error.message);
+    console.error("Match analysis error:", {
+      message: error.message,
+      status: error.status,
+      detail: error.detail
+    });
 
-    res.status(502).json({
-      error: "Match analysis is temporarily unavailable. The free football data provider may not have this team's match history."
+    res.status(error.status || 502).json({
+      error: error.message || "Match analysis failed.",
+      detail: error.detail || null
     });
   }
 });
-app.listen(PORT, () => console.log(`NJK Pawa Ball Predictor running on port ${PORT}`));
