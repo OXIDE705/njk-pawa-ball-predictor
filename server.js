@@ -51,6 +51,13 @@ app.use("/api", apiLimiter);
 const cache = new Map();
 const CACHE_TTL = 5 * 60 * 1000;
 const TEAM_FORM_CACHE_TTL = 6 * 60 * 60 * 1000;
+const HISTORY_CHUNK_CACHE_TTL = 6 * 60 * 60 * 1000;
+
+// Prevent duplicate history downloads.
+let historyLoadPromise = null;
+
+// Keep a separate cache for successfully downloaded date ranges.
+const historyChunkCache = new Map();
 
 function cached(key) {
   const item = cache.get(key);
@@ -60,6 +67,10 @@ function cached(key) {
 
 function setCache(key, value) {
   cache.set(key, { time: Date.now(), value });
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 async function footballRequest(endpoint) {
@@ -78,7 +89,7 @@ async function footballRequest(endpoint) {
   try {
     response = await fetch(`${API_BASE}${endpoint}`, {
       headers: { "X-Auth-Token": token },
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(20000)
     });
   } catch (error) {
     console.error("[FOOTBALL DATA NETWORK ERROR]", {
@@ -374,81 +385,128 @@ app.post("/api/slip/analyze", (req, res) => {
 
 // MATCH ANALYSIS ENGINE
 
-// Retrieve 90 days of completed matches in separate requests.
-// Each request covers no more than 10 calendar days.
-async function getRecentCompletedMatches() {
-  const cacheKey = "recent-completed-matches";
-  const existing = cache.get(cacheKey);
+// Wait and retry if the provider temporarily limits requests.
+async function footballRequestWithRetry(endpoint, attempts = 3) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await footballRequest(endpoint);
+    } catch (error) {
+      if (error.status !== 429 || attempt === attempts) {
+        throw error;
+      }
 
-  if (
-    existing &&
-    Date.now() - existing.time < TEAM_FORM_CACHE_TTL
-  ) {
-    return existing.data;
+      const waitMatch = String(error.detail || "").match(
+        /Wait\s+(\d+)\s+seconds?/i
+      );
+
+      const waitSeconds = waitMatch
+        ? Number(waitMatch[1])
+        : 30;
+
+      const waitMs = Math.max(waitSeconds * 1000, 5000) + 1000;
+
+      console.log(
+        `[MATCH HISTORY] Rate limit reached. Waiting ${Math.ceil(waitMs / 1000)} seconds before retry ${attempt + 1}/${attempts}.`
+      );
+
+      await sleep(waitMs);
+    }
+  }
+}
+
+// One shared history download for all simultaneous analysis requests.
+async function getRecentCompletedMatches() {
+  if (historyLoadPromise) {
+    console.log("[MATCH HISTORY] Reusing active history download.");
+    return historyLoadPromise;
   }
 
-  const dateTo = new Date();
-  dateTo.setUTCHours(0, 0, 0, 0);
-  dateTo.setUTCDate(dateTo.getUTCDate() - 1);
+  historyLoadPromise = (async () => {
+    const dateTo = new Date();
+    dateTo.setUTCHours(0, 0, 0, 0);
+    dateTo.setUTCDate(dateTo.getUTCDate() - 1);
 
-  const dateFrom = new Date(dateTo);
-  dateFrom.setUTCDate(dateFrom.getUTCDate() - 89);
+    const dateFrom = new Date(dateTo);
+    dateFrom.setUTCDate(dateFrom.getUTCDate() - 89);
 
-  const allMatches = [];
-  const seenIds = new Set();
+    const allMatches = [];
+    const seenIds = new Set();
 
-  let chunkStart = new Date(dateFrom);
+    let chunkStart = new Date(dateFrom);
 
-  while (chunkStart <= dateTo) {
-    const chunkEnd = new Date(chunkStart);
-    chunkEnd.setUTCDate(chunkEnd.getUTCDate() + 9);
+    while (chunkStart <= dateTo) {
+      const chunkEnd = new Date(chunkStart);
+      chunkEnd.setUTCDate(chunkEnd.getUTCDate() + 9);
 
-    if (chunkEnd > dateTo) {
-      chunkEnd.setTime(dateTo.getTime());
+      if (chunkEnd > dateTo) {
+        chunkEnd.setTime(dateTo.getTime());
+      }
+
+      const from = chunkStart.toISOString().slice(0, 10);
+      const to = chunkEnd.toISOString().slice(0, 10);
+      const chunkKey = `history:${from}:${to}`;
+
+      const savedChunk = historyChunkCache.get(chunkKey);
+
+      let matchesForChunk;
+
+      if (
+        savedChunk &&
+        Date.now() - savedChunk.time < HISTORY_CHUNK_CACHE_TTL
+      ) {
+        console.log(`[MATCH HISTORY] Using cached ${from} to ${to}`);
+        matchesForChunk = savedChunk.matches;
+      } else {
+        console.log(`[MATCH HISTORY] Loading ${from} to ${to}`);
+
+        const data = await footballRequestWithRetry(
+          `/matches?dateFrom=${from}&dateTo=${to}`
+        );
+
+        matchesForChunk = (data.matches || []).filter(match =>
+          match.status === "FINISHED" &&
+          match.homeTeam?.id &&
+          match.awayTeam?.id &&
+          Number.isFinite(match.score?.fullTime?.home) &&
+          Number.isFinite(match.score?.fullTime?.away)
+        );
+
+        historyChunkCache.set(chunkKey, {
+          time: Date.now(),
+          matches: matchesForChunk
+        });
+
+        // Keep requests spread out to reduce provider rate-limit pressure.
+        await sleep(6500);
+      }
+
+      for (const match of matchesForChunk) {
+        if (!seenIds.has(match.id)) {
+          seenIds.add(match.id);
+          allMatches.push(match);
+        }
+      }
+
+      chunkStart = new Date(chunkEnd);
+      chunkStart.setUTCDate(chunkStart.getUTCDate() + 1);
     }
 
-    const from = chunkStart.toISOString().slice(0, 10);
-    const to = chunkEnd.toISOString().slice(0, 10);
-
-    console.log(`[MATCH HISTORY] Loading ${from} to ${to}`);
-
-    const data = await footballRequest(
-      `/matches?dateFrom=${from}&dateTo=${to}`
+    allMatches.sort((a, b) =>
+      new Date(b.utcDate) - new Date(a.utcDate)
     );
 
-    for (const match of (data.matches || [])) {
-      if (
-        match.status === "FINISHED" &&
-        match.homeTeam?.id &&
-        match.awayTeam?.id &&
-        Number.isFinite(match.score?.fullTime?.home) &&
-        Number.isFinite(match.score?.fullTime?.away) &&
-        !seenIds.has(match.id)
-      ) {
-        seenIds.add(match.id);
-        allMatches.push(match);
-      }
-    }
+    console.log(
+      `[MATCH HISTORY] Ready: ${allMatches.length} completed matches.`
+    );
 
-    // Move to the next non-overlapping 10-day period.
-    chunkStart = new Date(chunkEnd);
-    chunkStart.setUTCDate(chunkStart.getUTCDate() + 1);
+    return allMatches;
+  })();
+
+  try {
+    return await historyLoadPromise;
+  } finally {
+    historyLoadPromise = null;
   }
-
-  allMatches.sort((a, b) =>
-    new Date(b.utcDate) - new Date(a.utcDate)
-  );
-
-  cache.set(cacheKey, {
-    time: Date.now(),
-    data: allMatches
-  });
-
-  console.log(
-    `[MATCH HISTORY] Loaded ${allMatches.length} completed matches.`
-  );
-
-  return allMatches;
 }
 
 async function getTeamRecentForm(teamId) {
