@@ -36,7 +36,6 @@
       <button class="nav-link active" data-page="home"><span>⌂</span> Dashboard</button>
       <button class="nav-link" data-page="fixtures"><span>◷</span> Football fixtures</button>
       <button class="nav-link" data-page="analyzer"><span>▣</span> Bet Slip Analyzer</button>
-      <button class="nav-link" data-page="analysis"><span>⌁</span> Match analysis</button>
 
       <div class="sidebar-label news-label">FOOTBALL CENTRE</div>
 
@@ -165,52 +164,6 @@
           <button class="primary-btn full-btn" id="analyzeSlip">Analyze my selections</button>
 
           <div id="slipResults" class="results-area" aria-live="polite"></div>
-        </div>
-      </section>
-
-      <!-- MATCH ANALYSIS -->
-      <section class="page" id="page-analysis">
-        <div class="page-heading">
-          <p class="eyebrow">MATCH INTELLIGENCE</p>
-          <h1>Match analysis</h1>
-          <p class="muted">
-            Explore upcoming fixtures and examine statistical estimates based on recent team results.
-          </p>
-        </div>
-
-        <div class="analysis-toolbar">
-          <div class="analysis-search-wrap">
-            <label class="field-label" for="analysisSearch">Find a match</label>
-            <input
-              type="search"
-              id="analysisSearch"
-              placeholder="Search team or competition..."
-              autocomplete="off"
-            >
-          </div>
-
-          <button class="secondary-btn" id="refreshAnalysisFixtures">
-            ↻ Refresh fixtures
-          </button>
-        </div>
-
-        <div class="analysis-count" id="analysisFixtureCount">
-          Loading upcoming fixtures…
-        </div>
-
-        <div id="analysisFixturesList" class="analysis-fixture-list">
-          <div class="loading">Loading available matches…</div>
-        </div>
-
-        <div id="analysisResults" class="results-area" aria-live="polite">
-          <p class="muted">
-            Select Analyse match on any fixture to view its statistical estimates.
-          </p>
-        </div>
-
-        <div class="notice">
-          <b>Important:</b> Predictions are statistical estimates based on available recent results.
-          They are not guaranteed outcomes. Some competitions may have limited historical data.
         </div>
       </section>
 
